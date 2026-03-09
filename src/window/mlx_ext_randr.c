@@ -37,36 +37,38 @@ static int	randr_find_output(t_xvar *xvar, XRRScreenResources *res,
 		else
 			XRRFreeOutputInfo(info);
 	}
+	if (idx > 0)
+		res->outputs[0] = res->outputs[idx];
 	return (idx);
 }
 
-static int	randr_find_mode(XRROutputInfo *o, XRRScreenResources *res,
-		XWindowAttributes *watt)
+static RRMode	randr_find_mode(t_xvar *xvar, Window win,
+		XRROutputInfo *o, XRRScreenResources *res)
 {
-	int	i;
-	int	j;
-	int	best;
+	XWindowAttributes	watt;
+	int					i;
+	int					j;
+	int					best;
 
+	if (!XGetWindowAttributes(xvar->display, win, &watt))
+		return (None);
 	best = -1;
-	i = o->nmode;
-	while (i--)
+	i = -1;
+	while (++i < o->nmode)
 	{
-		j = res->nmode;
-		while (j--)
-		{
-			if (res->modes[j].id != o->modes[i])
-				continue ;
-			if (res->modes[j].width < (unsigned int)watt->width)
-				continue ;
-			if (res->modes[j].height < (unsigned int)watt->height)
-				continue ;
-			if (best == -1
-				|| res->modes[best].width > res->modes[j].width
-				|| res->modes[best].height > res->modes[j].height)
+		j = -1;
+		while (++j < res->nmode)
+			if (res->modes[j].id == o->modes[i]
+				&& res->modes[j].width >= (unsigned int)watt.width
+				&& res->modes[j].height >= (unsigned int)watt.height
+				&& (best == -1
+					|| res->modes[best].width > res->modes[j].width
+					|| res->modes[best].height > res->modes[j].height))
 				best = i;
-		}
 	}
-	return (best);
+	if (best < 0)
+		return (None);
+	return (o->modes[best]);
 }
 
 static void	randr_apply_grab(t_xvar *xvar, t_win_list *win,
@@ -101,26 +103,28 @@ static int	randr_cleanup(XRRScreenResources *res,
 
 int	mlx_ext_fullscreen(t_xvar *xvar, t_win_list *win, int fullscreen)
 {
-	XWindowAttributes	watt;
 	XRRScreenResources	*res;
 	XRROutputInfo		*o_info;
 	XRRCrtcInfo			*crtc;
 	static RRMode		smode;
+	RRMode				target;
 
-	if (!XGetWindowAttributes(xvar->display, win->window, &watt))
-		return (0);
 	res = XRRGetScreenResources(xvar->display, xvar->root);
 	if (randr_find_output(xvar, res, &o_info) < 0 || !o_info)
 		return (randr_cleanup(res, NULL, NULL));
-	if (!fullscreen && smode == (RRMode) - 1)
-		return (randr_cleanup(res, o_info, NULL));
 	crtc = XRRGetCrtcInfo(xvar->display, res, o_info->crtc);
-	smode = crtc->mode;
+	target = smode;
 	if (fullscreen)
-		smode = o_info->modes[randr_find_mode(o_info, res, &watt)];
+		target = randr_find_mode(xvar, win->window, o_info, res);
+	if (!target)
+		return (randr_cleanup(res, o_info, crtc));
+	if (fullscreen)
+		smode = crtc->mode;
 	XRRSetCrtcConfig(xvar->display, res, o_info->crtc,
-		CurrentTime, 0, 0, smode, crtc->rotation,
+		CurrentTime, 0, 0, target, crtc->rotation,
 		&res->outputs[0], 1);
+	if (!fullscreen)
+		smode = 0;
 	randr_apply_grab(xvar, win, fullscreen);
 	randr_cleanup(res, o_info, crtc);
 	return (1);

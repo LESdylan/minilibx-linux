@@ -47,3 +47,17 @@ void	mlx_unbind_all(void)
 	memset(table, 0,
 		sizeof(t_mlx_bindfn) * MLX_BIND_SLOTS * MLX_BIND_MODS);
 }
+
+t_mlx_bindfn	mlx_find_binding(int keysym, int mods)
+{
+	t_mlx_bindfn	*table;
+	int				slot;
+	int				mod_idx;
+
+	slot = mlx_map_keysym(keysym);
+	if (slot < 0 || slot >= MLX_BIND_SLOTS)
+		return (NULL);
+	mod_idx = mlx_mod_index(mods);
+	table = get_bind_table();
+	return (table[slot * MLX_BIND_MODS + mod_idx]);
+}
